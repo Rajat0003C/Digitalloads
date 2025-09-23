@@ -1,161 +1,25 @@
+const char index_html[] PROGMEM = R"rawliteral(
 <!DOCTYPE html>
 <html>
 <head>
-    <title>Smart Load Control</title>
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <link href="https://fonts.googleapis.com/css2?family=Roboto&display=swap" rel="stylesheet">
-    <style>
-        body { font-family: 'Roboto', sans-serif; background: #e0f7fa; margin: 0; padding: 0; }
-        header { background: #00796b; color: white; text-align: center; padding: 20px; }
-        h2 { margin: 0; }
-        .wifiConnect { text-align: center; margin: 15px; }
-        .wifiConnect button { padding: 10px 20px; background: #0288d1; color: white; border: none; border-radius: 5px; font-size: 16px; cursor: pointer; }
-        .container { display: flex; flex-wrap: wrap; justify-content: center; padding: 20px; }
-        .card { background: white; border-radius: 10px; box-shadow: 0 4px 8px rgba(0,0,0,0.2); padding: 20px; margin: 10px; width: 250px; text-align: center; }
-        button { padding: 10px 20px; margin-top: 5px; border: none; border-radius: 5px; cursor: pointer; font-weight: bold; }
-        .on { background-color: #43a047; color: white; }
-        .off { background-color: #e53935; color: white; }
-        .status { margin-top: 10px; font-weight: bold; font-size: 16px; }
-        .calculation { background: #fff3e0; border-radius: 10px; padding: 20px; margin: 20px auto; width: 90%; max-width: 600px; box-shadow: 0 4px 8px rgba(0,0,0,0.2); text-align: center; }
-        .calculation p { font-size: 18px; margin: 8px 0; }
-        #addLoad { margin: 20px; padding: 10px 20px; font-size: 16px; border-radius: 5px; cursor: pointer; background: #0288d1; color: white; border: none; }
-        input[type="text"] { width: 100%; font-weight: bold; text-align: center; margin-bottom: 5px; }
-        input[type="number"] { width: 70px; text-align: center; }
-    </style>
+  <title>Smart Load Control</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <style>
+    body { font-family: Arial; text-align:center; background:#e0f7fa; }
+    button { padding:10px 20px; margin:10px; font-size:16px; }
+  </style>
 </head>
 <body>
-    <header>
-        <h2>Smart Load Control</h2>
-    </header>
-
-    <div class="wifiConnect">
-        <button onclick="openWiFiSettings()">Connect to WiFi</button>
-    </div>
-
-    <div style="text-align:center;">
-        <button id="addLoad">Add New Load</button>
-    </div>
-
-    <div class="container" id="loadContainer">
-        <!-- Load cards will appear here -->
-    </div>
-
-    <div class="calculation">
-        <h3>Parameters</h3>
-        <p>Total Current Consumption (A): <span id="totalCurrent">0</span></p>
-        <p>Total Power Consumption (W): <span id="totalPower">0</span></p>
-        <p>Energy Consumed (kWh): <span id="energy">0</span></p>
-        <p>Estimated Bill (₹): <span id="bill">0</span></p>
-    </div>
-
+<h2>Smart Load Control</h2>
+<button onclick="toggleLoad(1)">Load 1 ON/OFF</button>
+<p id="status1">Status: OFF</p>
 <script>
-const ESP32_IP = "192.168.4.1"; // ESP32 IP
-const voltage = 220;
-const unitPrice = 8.0;
-let loadStates = {};
-let loadCount = 0;
-const loadContainer = document.getElementById('loadContainer');
-
-// Load energy from localStorage
-let energy = parseFloat(localStorage.getItem('energy')) || 0;
-let lastUpdate = parseInt(localStorage.getItem('lastUpdate')) || Date.now();
-
-// WiFi Connect function
-function openWiFiSettings() {
-    window.location.href = "intent:#Intent;action=android.settings.WIFI_SETTINGS;end";
-    alert("Open WiFi settings and connect to ESP32_AP manually.");
+function toggleLoad(load) {
+  fetch('/toggle?load=' + load);
+  let st = document.getElementById('status1');
+  st.innerText = st.innerText.includes('OFF') ? 'Status: ON' : 'Status: OFF';
 }
-
-// Add new load dynamically
-function addLoad(name="New Load", ratedPower=5){
-    loadCount++;
-    const loadId = "load" + loadCount;
-    loadStates[loadId] = {state:false, name:name, power:ratedPower};
-
-    const card = document.createElement('div');
-    card.className = "card";
-    card.id = "card_" + loadId;
-    card.innerHTML = `
-        <input type="text" value="${name}" onchange="changeName('${loadId}', this.value)">
-        Rated Power (W): <input type="number" id="power_${loadId}" value="${ratedPower}" onchange="changePower('${loadId}', this.value)"><br>
-        <button id="btn_${loadId}" class="off" onclick="toggleLoad('${loadId}')">OFF</button>
-        <div class="status" id="status_${loadId}">Status: OFF</div>
-    `;
-    loadContainer.appendChild(card);
-    updateStatus();
-}
-
-function changeName(loadId, newName){ loadStates[loadId].name = newName; }
-function changePower(loadId, value){ loadStates[loadId].power = parseFloat(value) || 0; }
-
-// Toggle load ON/OFF
-function toggleLoad(loadId){
-    loadStates[loadId].state = !loadStates[loadId].state;
-
-    // Send command to ESP32
-    try {
-        fetch(`http://${ESP32_IP}/toggle?load=${loadId}&state=${loadStates[loadId].state ? 1 : 0}`)
-        .then(response => response.json())
-        .then(data => {
-            console.log("ESP32 response:", data);
-        });
-    } catch(e){
-        console.log("ESP32 not reachable, running local simulation.");
-    }
-
-    updateStatus();
-}
-
-// Update UI status (text only)
-function updateStatus(){
-    Object.keys(loadStates).forEach(id => {
-        const btn = document.getElementById('btn_' + id);
-        const status = document.getElementById('status_' + id);
-        if(loadStates[id].state){
-            status.innerText = "Status: ON";
-            btn.innerText = "ON";
-            btn.classList.remove('off'); btn.classList.add('on');
-        } else {
-            status.innerText = "Status: OFF";
-            btn.innerText = "OFF";
-            btn.classList.remove('on'); btn.classList.add('off');
-        }
-    });
-}
-
-// Calculate parameters in real-time
-function calculateParameters(){
-    let totalPower = 0;
-    Object.values(loadStates).forEach(l => { if(l.state) totalPower += l.power; });
-    let totalCurrent = totalPower / voltage;
-
-    const now = Date.now();
-    const deltaHours = (now - lastUpdate)/(1000*3600);
-
-    if(totalPower > 0){
-        energy += totalPower * deltaHours / 1000; // kWh
-    }
-    lastUpdate = now;
-
-    document.getElementById('totalCurrent').innerText = totalCurrent.toFixed(2);
-    document.getElementById('totalPower').innerText = totalPower.toFixed(2);
-    document.getElementById('energy').innerText = energy.toFixed(4);
-    document.getElementById('bill').innerText = (energy * unitPrice).toFixed(2);
-
-    localStorage.setItem('energy', energy);
-    localStorage.setItem('lastUpdate', lastUpdate);
-}
-
-// Event Listener for Add Load
-document.getElementById('addLoad').addEventListener('click', ()=>{ addLoad(); });
-
-// Initialize default loads
-addLoad("Light 1", 5);
-addLoad("Light 2", 5);
-addLoad("Fan", 10);
-
-// Run every second to update real-time energy and bill
-setInterval(calculateParameters, 1000);
 </script>
 </body>
 </html>
+)rawliteral";
